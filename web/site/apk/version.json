@@ -1,5 +1,5 @@
 {
-  "version": "1.5.7",
+  "version": "1.5.9",
   "url": "https://label.proviewcrm.co.uk/ProviewLabel.apk",
-  "notes": "New Misc item button: print a one-off label by typing a name, days and allergens."
+  "notes": "Now also works on Sunmi handhelds (V3H): built-in printer and scanner."
 }
