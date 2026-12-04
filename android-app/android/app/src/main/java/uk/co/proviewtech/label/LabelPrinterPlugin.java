@@ -28,6 +28,11 @@ import android.util.Base64;
 
 import androidx.core.content.ContextCompat;
 
+import com.sunmi.peripheral.printer.InnerPrinterCallback;
+import com.sunmi.peripheral.printer.InnerPrinterManager;
+import com.sunmi.peripheral.printer.InnerResultCallback;
+import com.sunmi.peripheral.printer.SunmiPrinterService;
+
 import recieptservice.com.recieptservice.PrintCallback;
 import recieptservice.com.recieptservice.PrinterInterface;
 
@@ -50,6 +55,7 @@ import java.util.UUID;
 /**
  * Printing for Proview Label:
  *  - the built-in printer of Senraise handhelds (H10P / H10S): a label picture, or ESC/POS bytes, via the device's print service
+ *  - the built-in printer of Sunmi handhelds (V3H, V2s and the like): the same label picture, via Sunmi's print service
  *  - any ESC/POS thermal printer over Bluetooth (classic SPP) or the network (raw TCP, usually port 9100)
  * Also passes barcodes from the handheld's hardware scanner to the app ("scan" event).
  */
@@ -101,10 +107,111 @@ public class LabelPrinterPlugin extends Plugin {
         return builtin;
     }
 
-    // ---------- hardware scanner (broadcast "android.scanner.scan", extra "result") ----------
+    // ---------- built-in printer (Sunmi print service) ----------
+    private static final String SUNMI_PKG = "woyou.aidlservice.jiuiv5";
+    private volatile SunmiPrinterService sunmi;
+    private boolean sunmiBound = false;
+    private final Object sunmiLock = new Object();
+
+    private final InnerPrinterCallback sunmiConn = new InnerPrinterCallback() {
+        @Override protected void onConnected(SunmiPrinterService service) {
+            synchronized (sunmiLock) { sunmi = service; sunmiLock.notifyAll(); }
+        }
+        @Override protected void onDisconnected() { sunmi = null; sunmiBound = false; }
+    };
+
+    private boolean hasSunmiService() {
+        try { getContext().getPackageManager().getPackageInfo(SUNMI_PKG, 0); return true; } catch (Exception e) { return false; }
+    }
+
+    private void bindSunmi() {
+        if (sunmiBound || !hasSunmiService()) return;
+        try { sunmiBound = InnerPrinterManager.getInstance().bindService(getContext(), sunmiConn); } catch (Exception e) { sunmiBound = false; }
+    }
+
+    private SunmiPrinterService awaitSunmi(long ms) throws Exception {
+        if (sunmi != null) return sunmi;
+        bindSunmi();
+        if (!sunmiBound) throw new Exception("this device has no built-in printer");
+        long end = System.currentTimeMillis() + ms;
+        synchronized (sunmiLock) {
+            while (sunmi == null && System.currentTimeMillis() < end) sunmiLock.wait(Math.max(1, end - System.currentTimeMillis()));
+        }
+        if (sunmi == null) throw new Exception("built-in printer did not respond");
+        return sunmi;
+    }
+
+    /** Sunmi's printer state as the words the app already understands (null = ready to print). */
+    private static String sunmiProblem(int state) {
+        switch (state) {
+            case 1: case 2: return null;                       // working / getting ready
+            case 4: return "no paper";
+            case 5: return "overheat";
+            case 6: return "printer error: cover open";
+            case 3: return "printer error: not responding";
+            case 7: case 8: return "printer error: cutter";
+            case 9: return "printer error: label gap not found";
+            case 505: return "printer error: no printer found";
+            default: return null;                              // unknown codes: don't block printing
+        }
+    }
+
+    /** Print the label picture on a Sunmi handheld. Receipt roll: one job, waits for the printer's result.
+     *  Label roll (the handheld's printer set to label mode): finds each label's start, prints, then feeds to the tear-off. */
+    private JSObject printSunmi(Bitmap bmp, byte[] raw, int feed, int copies, boolean wantResult) throws Exception {
+        final SunmiPrinterService p = awaitSunmi(4000);
+        JSObject r = new JSObject();
+        int state = 1; try { state = p.updatePrinterState(); } catch (Exception ignored) {}
+        String bad = sunmiProblem(state);
+        if (bad != null) { r.put("reported", true); r.put("code", -state); r.put("msg", bad); return r; }
+        int mode = 0; try { mode = p.getPrinterMode(); } catch (Exception ignored) {}
+        if (mode == 2) {                                        // label roll
+            for (int i = 0; i < copies; i++) {
+                p.labelLocate();
+                if (bmp != null) p.printBitmap(bmp, null); else p.sendRAWData(raw, null);
+            }
+            p.labelOutput();
+            if (!wantResult) { r.put("reported", false); return r; }
+            Thread.sleep(900 + 700L * copies);
+            try { state = p.updatePrinterState(); } catch (Exception ignored) {}
+            bad = sunmiProblem(state);
+            r.put("reported", true); r.put("code", bad == null ? 0 : -state); r.put("msg", bad == null ? "" : bad);
+            return r;
+        }
+        if (!wantResult) {
+            for (int i = 0; i < copies; i++) { if (bmp != null) p.printBitmap(bmp, null); else p.sendRAWData(raw, null); if (feed > 0) p.lineWrap(feed, null); }
+            r.put("reported", false); return r;
+        }
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        final int[] code = {0}; final String[] msg = {null};
+        p.enterPrinterBuffer(true);
+        for (int i = 0; i < copies; i++) { if (bmp != null) p.printBitmap(bmp, null); else p.sendRAWData(raw, null); if (feed > 0) p.lineWrap(feed, null); }
+        p.exitPrinterBufferWithCallback(true, new InnerResultCallback() {
+            @Override public void onRunResult(boolean ok) {}
+            @Override public void onReturnString(String v) {}
+            @Override public void onRaiseException(int c, String m) { code[0] = -Math.abs(c == 0 ? 1 : c); msg[0] = "printer error: " + m; done.countDown(); }
+            @Override public void onPrintResult(int c, String m) { code[0] = c; msg[0] = m; done.countDown(); }
+        });
+        boolean got = done.await(15 + 3L * copies, java.util.concurrent.TimeUnit.SECONDS);
+        r.put("reported", got);
+        if (got) {
+            String m = msg[0] == null ? "" : msg[0];
+            if (code[0] != 0) {                                 // the job failed: say why, from the printer's own state
+                try { state = p.updatePrinterState(); } catch (Exception ignored) {}
+                bad = sunmiProblem(state);
+                m = bad != null ? bad : (m.isEmpty() ? "printer error" : "printer error: " + m);
+                r.put("code", -Math.abs(code[0]));
+            } else r.put("code", 0);
+            r.put("msg", m);
+        }
+        return r;
+    }
+
+    // ---------- hardware scanner (Senraise: "android.scanner.scan", extra "result" · Sunmi: "com.sunmi.scanner.ACTION_DATA_CODE_RECEIVED", extra "data") ----------
     private final BroadcastReceiver scanReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             String code = intent.getStringExtra("result");
+            if (code == null) code = intent.getStringExtra("data");
             if (code == null || code.trim().isEmpty()) return;
             JSObject o = new JSObject();
             o.put("code", code.trim());
@@ -116,8 +223,11 @@ public class LabelPrinterPlugin extends Plugin {
     @Override
     public void load() {
         bindBuiltin();
+        bindSunmi();
         try {
-            ContextCompat.registerReceiver(getContext(), scanReceiver, new IntentFilter("android.scanner.scan"), ContextCompat.RECEIVER_EXPORTED);
+            IntentFilter scans = new IntentFilter("android.scanner.scan");
+            scans.addAction("com.sunmi.scanner.ACTION_DATA_CODE_RECEIVED");
+            ContextCompat.registerReceiver(getContext(), scanReceiver, scans, ContextCompat.RECEIVER_EXPORTED);
             scanRegistered = true;
         } catch (Exception ignored) {}
     }
@@ -127,6 +237,8 @@ public class LabelPrinterPlugin extends Plugin {
         if (scanRegistered) try { getContext().unregisterReceiver(scanReceiver); } catch (Exception ignored) {}
         if (bound) try { getContext().unbindService(conn); } catch (Exception ignored) {}
         bound = false; builtin = null;
+        if (sunmiBound) try { InnerPrinterManager.getInstance().unBindService(getContext(), sunmiConn); } catch (Exception ignored) {}
+        sunmiBound = false; sunmi = null;
     }
 
     /** Read-only look at what this handheld's print service offers (for Proview support). Prints nothing, changes nothing. */
@@ -268,6 +380,21 @@ public class LabelPrinterPlugin extends Plugin {
     public void builtinStatus(PluginCall call) {
         new Thread(() -> {
             JSObject r = new JSObject();
+            if (!hasBuiltinService() && hasSunmiService()) {          // Sunmi handheld
+                r.put("installed", true); r.put("make", "sunmi");
+                try {
+                    SunmiPrinterService p = awaitSunmi(3000);
+                    r.put("available", true);
+                    try { r.put("version", p.getServiceVersion()); } catch (Exception ignored) {}
+                    try { r.put("model", p.getPrinterModal()); } catch (Exception ignored) {}
+                    try { r.put("paper", p.getPrinterMode() == 2 ? "label" : p.getPrinterMode() == 1 ? "blackmark" : "receipt"); } catch (Exception ignored) {}
+                    try { int st = p.updatePrinterState(); r.put("state", st); String bad = sunmiProblem(st); if (bad != null) r.put("problem", bad); } catch (Exception ignored) {}
+                } catch (Exception e) {
+                    r.put("available", false);
+                    r.put("reason", e.getMessage());
+                }
+                call.resolve(r); return;
+            }
             r.put("installed", hasBuiltinService());
             try {
                 PrinterInterface p = awaitBuiltin(3000);
@@ -294,8 +421,6 @@ public class LabelPrinterPlugin extends Plugin {
         final int copies = Math.max(1, Math.min(20, call.getInt("copies", 1)));   // several identical labels in one job: no pause between them
         new Thread(() -> {
             try {
-                PrinterInterface p = awaitBuiltin(4000);
-                if (dark >= 0) try { p.setDark(dark); } catch (Exception ignored) {}
                 Bitmap bmp = null; byte[] raw = null;
                 if (image != null && !image.isEmpty()) {
                     byte[] png = Base64.decode(image, Base64.DEFAULT);
@@ -303,6 +428,9 @@ public class LabelPrinterPlugin extends Plugin {
                     if (bmp == null) throw new Exception("bad label image");
                 } else if (data != null && !data.isEmpty()) raw = Base64.decode(data, Base64.DEFAULT);
                 else throw new Exception("nothing to print");
+                if (!hasBuiltinService() && hasSunmiService()) { call.resolve(printSunmi(bmp, raw, feed, copies, wantResult)); return; }
+                PrinterInterface p = awaitBuiltin(4000);
+                if (dark >= 0) try { p.setDark(dark); } catch (Exception ignored) {}
 
                 JSObject r = new JSObject();
                 if (!wantResult) {
