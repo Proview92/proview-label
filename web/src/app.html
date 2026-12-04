@@ -408,7 +408,7 @@ const P = window.PVL;
 const T = window.PVLi18n;
 const $ = (s, r) => (r || document).querySelector(s);
 const esc = P.esc;
-const APP_VERSION = '1.5.8';
+const APP_VERSION = '1.5.9';
 const isNative = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 const Native = () => (window.Capacitor && window.Capacitor.Plugins) || {};
 
@@ -869,7 +869,7 @@ screens.settings = () => {
     <div class="seg sm" id="pm" style="margin:0 0 12px"><button data-m="builtin" class="${pr.mode==='builtin'?'on':''}">Built-in</button><button data-m="preview" class="${pr.mode==='preview'?'on':''}">Preview</button><button data-m="bluetooth" class="${pr.mode==='bluetooth'?'on':''}">Bluetooth</button><button data-m="tcp" class="${pr.mode==='tcp'?'on':''}">Network</button></div>
     ${pr.mode==='bluetooth'?`<div class="fld"><div class="lbl">Paired printer <button class="pill blue" id="bt">Find printers</button></div><select class="inp" id="btsel"><option value="">${pr.address?esc((pr.name||'')+' '+pr.address):'Tap “Find printers”'}</option></select></div>`:''}
     ${pr.mode==='tcp'?`<div class="row"><div class="fld" style="flex:2"><div class="lbl">Printer IP</div><input class="inp" id="ip" value="${esc(pr.address)}" placeholder="192.168.1.50" inputmode="decimal"></div><div class="fld" style="flex:1"><div class="lbl">Port</div><input class="inp" id="port" value="${esc(pr.port||9100)}" inputmode="numeric"></div></div>`:''}
-    ${pr.mode==='builtin'?`<div class="card" style="margin-bottom:10px"><b style="font-size:15px">${BUILTIN==null?'Checking for a built-in printer…':BUILTIN.available?'Built-in printer ready':'No built-in printer found'}</b><div class="hint">${BUILTIN&&BUILTIN.available?(BUILTIN.make==='sunmi'?'Prints on this Sunmi handheld'+(BUILTIN.model?' ('+esc(BUILTIN.model)+')':'')+', 58 mm '+(BUILTIN.paper==='label'?'label roll':'receipt roll')+(BUILTIN.problem?' · '+esc(BUILTIN.problem):''):'Prints on this handheld (H10P / H10S), 57 mm roll')+(BUILTIN.version?' · service '+esc(BUILTIN.version):''):'Built-in printing works on Senraise handhelds (H10P, H10S) and Sunmi handhelds (V3H). On other devices choose Bluetooth or Network.'}</div></div>`:''}
+    ${pr.mode==='builtin'?`<div class="card" style="margin-bottom:10px"><b style="font-size:15px">${BUILTIN==null?'Checking for a built-in printer…':BUILTIN.available?'Built-in printer ready':'No built-in printer found'}</b><div class="hint">${BUILTIN&&BUILTIN.available?(BUILTIN.make==='sunmi'?'Prints on this Sunmi handheld'+(BUILTIN.model?' ('+esc(BUILTIN.model)+')':'')+', 58 mm '+(BUILTIN.paper==='label'?'label roll':'receipt roll')+(BUILTIN.problem?' · '+esc(BUILTIN.problem):''):'Prints on this handheld (H10P / H10S), 57 mm roll')+(BUILTIN.version?' · service '+esc(BUILTIN.version):''):'Built-in printing works on Senraise handhelds (H10P, H10S) and Sunmi handhelds (V3H). On other devices choose Bluetooth or Network.'+(BUILTIN&&BUILTIN.reason?' ('+esc(BUILTIN.reason)+')':'')}</div></div>`:''}
     <p class="hint">${pr.mode==='builtin'?'Labels are printed as a picture, exactly as they look on screen. Tear off at the dashed line.':pr.mode==='preview'?'Labels show on screen only. Choose Bluetooth or Network to print to an ESC/POS thermal label printer (any 58/80mm thermal printer). On a Senraise H10P / H10S choose Built-in..':'Uses ESC/POS commands. Works with most 58mm/80mm thermal printers.'}</p>
     <button class="btn ghost" id="test" style="width:100%">Print test label</button>
     <div class="sect" style="margin-top:22px">App</div>

@@ -121,7 +121,9 @@ public class LabelPrinterPlugin extends Plugin {
     };
 
     private boolean hasSunmiService() {
-        try { getContext().getPackageManager().getPackageInfo(SUNMI_PKG, 0); return true; } catch (Exception e) { return false; }
+        try { getContext().getPackageManager().getPackageInfo(SUNMI_PKG, 0); return true; } catch (Exception e) {}
+        String mk = (Build.MANUFACTURER + " " + Build.BRAND).toLowerCase();   // a Sunmi whose print service is hidden from the package list: binding decides
+        return mk.contains("sunmi");
     }
 
     private void bindSunmi() {
@@ -542,7 +544,7 @@ public class LabelPrinterPlugin extends Plugin {
         BluetoothAdapter a = adapter();
         if (a == null) throw new Exception("no Bluetooth");
         BluetoothDevice d = a.getRemoteDevice(mac);
-        a.cancelDiscovery();
+        try { a.cancelDiscovery(); } catch (Exception ignored) {}   // needs the scan permission on Android 12+; printing doesn't
         BluetoothSocket sock = null;
         try {
             sock = d.createRfcommSocketToServiceRecord(SPP);

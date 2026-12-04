@@ -49,6 +49,7 @@
         <package android:name="recieptservice.com.recieptservice" />
         <!-- Sunmi handhelds (V3H and the like): their print service -->
         <package android:name="woyou.aidlservice.jiuiv5" />
+        <intent><action android:name="woyou.aidlservice.jiuiv5.IWoyouService" /></intent>
         <!-- other Senraise system apps, named so Printer diagnostics can read them without the all-apps permission -->
         <package android:name="com.posmgt.base" />
         <package android:name="com.sr.app" />
