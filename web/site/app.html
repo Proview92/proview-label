@@ -129,6 +129,7 @@ textarea.inp{min-height:90px;resize:vertical}
 .reasons button.on{border-color:var(--blue);background:var(--blue-l);color:var(--blue-d);font-weight:600}
 /* menu drawer */
 .drawer{position:absolute;top:0;bottom:0;left:0;width:84%;max-width:340px;background:#fff;z-index:60;transform:translateX(-102%);transition:transform .26s cubic-bezier(.2,.8,.2,1);display:flex;flex-direction:column;box-shadow:10px 0 30px rgba(0,0,0,.25)}
+.drawer:not(.on){box-shadow:none}
 .drawer.on{transform:none}
 .drawer .dh{padding:calc(18px + var(--safe-t)) 18px 14px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}
 body.framed .drawer .dh{padding-top:30px}
@@ -327,6 +328,20 @@ body.framed .device{border-color:#000;box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 
 .ezq button{width:64px;height:64px;border-radius:50%;font-size:32px;font-weight:700;background:#fff;border:1px solid var(--line);color:#141418}
 .ezq b{font-size:44px;min-width:70px;text-align:center}
 .ezbig{width:100%;min-height:64px;font-size:21px!important}
+.ezsearch{display:flex;align-items:center;gap:8px;margin:12px 12px 0;height:48px;padding:0 12px;border-radius:12px;background:#fff;border:1px solid var(--line);color:#5b6270}
+.ezsearch svg{width:20px;height:20px;flex:none}
+.ezsearch input{flex:1;min-width:0;border:0;outline:0;background:none;font:inherit;font-size:16px;color:#141418}
+.ezcats{padding:12px}
+.ezcats .tile{min-height:112px;border-radius:16px;padding:14px;flex-direction:column;align-items:flex-start;justify-content:space-between;text-align:left}
+.ezcats .tile .tn{font-size:19px;font-weight:800;line-height:1.15}
+.ezcats .tile .tk{font-size:13px;font-weight:600;opacity:.95}
+.ezmisc{padding:0 12px 14px}.ezmisc .tile{width:100%;min-height:52px;font-size:16px}
+.ezgrid .ptile{border-radius:16px;align-items:flex-start;text-align:left;justify-content:flex-start;padding:12px;gap:4px;min-height:84px}
+.ezgrid .ptile.hasimg{padding:0 0 10px;overflow:hidden}
+.ezgrid .ptile.hasimg .pimg{border-radius:0;aspect-ratio:3/2}
+.ezgrid .ptile.hasimg>span{padding:0 12px}
+.ezgrid .ptile .pn{font-size:16px;font-weight:700}
+.ptile .pub{font-size:13px;font-weight:600;color:#4b5563}
 .tile.misc{background:#fff;color:#141418;border:2px dashed #b9bfc9;box-shadow:none;display:flex;align-items:center;justify-content:center;gap:8px}
 .mrow{display:flex;gap:14px;margin-top:12px}.mrow>div{flex:1}
 .mstep{display:flex;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:12px;background:#fff;margin-top:4px}
@@ -4196,7 +4211,7 @@ const P = window.PVL;
 const T = window.PVLi18n;
 const $ = (s, r) => (r || document).querySelector(s);
 const esc = P.esc;
-const APP_VERSION = '1.5.9';
+const APP_VERSION = '1.6.0';
 const isNative = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 const Native = () => (window.Capacitor && window.Capacitor.Plugins) || {};
 
@@ -4388,10 +4403,20 @@ function bindSeg(after){ $('#seg').querySelectorAll('button').forEach(b=>b.oncli
 // ---------- Easy mode: categories → products → − 1 + → Print ----------
 function easyHome(){
   const cats=[...catsFor('prep'),...catsFor('sale')];
-  $('#main').innerHTML = cats.length?`<div class="grid ezcats">${cats.map(c=>`<button class="tile" data-c="${c.id}" style="background:${c.color||'#546E7A'}">${esc(tn(c))}</button>`).join('')}<button class="tile misc" id="miscBtn">${I.plus} Misc item</button></div>`
-    :`<div class="empty">${I.box}<b>No categories yet</b>A manager can add them in Detailed mode or on label.proviewcrm.co.uk.</div><div class="grid ezcats"><button class="tile misc" id="miscBtn">${I.plus} Misc item</button></div>`;
-  $('#main').querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{ const c=P.byId('categories',b.dataset.c); ui.tab=c.type; go('ezprod',{category:c}); });
+  const misc=`<div class="ezmisc"><button class="tile misc" id="miscBtn">${I.plus} Misc item</button></div>`;
+  $('#main').classList.add('grey');
+  $('#main').innerHTML = `<label class="ezsearch">${I.search}<input id="ezq" type="search" placeholder="Search products" autocomplete="off" value="${esc(ui.ezq||'')}"></label><div id="ezlist"></div>${misc}`;
+  const list=$('#ezlist');
+  const draw=()=>{ const q=(ui.ezq||'').trim().toLowerCase();
+    if(q){ const ids=new Set(cats.map(c=>c.id)); const ps=L('products').filter(p=>ids.has(p.categoryId)&&(p.name||'').toLowerCase().includes(q)).sort((a,b)=>a.name.localeCompare(b.name));
+      list.innerHTML = ps.length?`<div class="ezgrid">${ps.map(p=>productTile(p,true)).join('')}</div>`:`<div class="empty">${I.box}<b>No products found</b>Try a different name.</div>`;
+      list.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>easyPrint(P.byId('products',b.dataset.p))); return; }
+    list.innerHTML = cats.length?`<div class="grid ezcats">${cats.map(c=>{ const n=prodsFor(c.id).length; return `<button class="tile" data-c="${c.id}" style="background:${c.color||'#546E7A'}"><span class="tn">${esc(tn(c))}</span><span class="tk">${n} ${n===1?'item':'items'}</span></button>`; }).join('')}</div>`
+      :`<div class="empty">${I.box}<b>No categories yet</b>A manager can add them in Detailed mode or on label.proviewcrm.co.uk.</div>`;
+    list.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{ const c=P.byId('categories',b.dataset.c); ui.tab=c.type; go('ezprod',{category:c}); }); };
+  $('#ezq').oninput=e=>{ ui.ezq=e.target.value; draw(); };
   $('#miscBtn').onclick=miscItem;
+  draw();
 }
 // A one-off label for something that isn't a product: name, days and allergens typed in on the spot. Nothing is added to the product list.
 function miscItem(){
@@ -4446,7 +4471,8 @@ screens.home = () => {
   $('#addCat').onclick=()=>needManager(newCategory);
 };
 
-function productTile(p,big){ return `<button class="ptile${p.image?' hasimg':''}" data-p="${p.id}">${p.image?`<img src="${p.image}" alt="" class="pimg">`:''}<span class="pn">${esc(tn(p))}</span>${tn(p,'description')?`<span class="pdesc">${esc(tn(p,'description'))}</span>`:''}${p.price!=null&&ui.tab==='sale'&&ui.mode!=='easy'?`<span class="hint">${P.money(p.price)}</span>`:''}</button>`; }
+function useByText(p){ try{ const r=buildJob(p,{}).rule; return r&&r.units?'Use by '+r.units+' '+(Number(r.units)===1?String(r.period).replace(/s$/,''):r.period):''; }catch(e){ return ''; } }
+function productTile(p,big){ const ub=big?useByText(p):''; return `<button class="ptile${p.image?' hasimg':''}" data-p="${p.id}">${p.image?`<img src="${p.image}" alt="" class="pimg">`:''}<span class="pn">${esc(tn(p))}</span>${tn(p,'description')?`<span class="pdesc">${esc(tn(p,'description'))}</span>`:''}${ub?`<span class="pub">${ub}</span>`:''}${p.price!=null&&ui.tab==='sale'&&ui.mode!=='easy'?`<span class="hint">${P.money(p.price)}</span>`:''}</button>`; }
 screens.products = () => {
   const c=ui.category; if(!c) return root('home');
   let ps=prodsFor(c.id);
